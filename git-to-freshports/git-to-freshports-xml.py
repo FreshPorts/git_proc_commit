@@ -219,6 +219,24 @@ def main():
     if (num_commits == 0):
         log.info(f"No commits found for: {config['repo']}");
 
+    #
+    # Every file of this batch is named with the time the batch started, not
+    # the commit's own time, then its place in the batch.  fp-daemon.sh loads
+    # the incoming files in name order, and commits must load parent first.
+    # commits is already in that order (commit_range() walks the first-parent
+    # line, oldest first), but git does not promise that a commit's committer
+    # time is later than its parent's: on ports main since 2021, 673 commits
+    # have an earlier one.  Named by commit time, such a child sorted, and
+    # loaded, before its parent (FreshPorts/git_proc_commit#46).
+    #
+    # The name keeps its old shape, YYYY.MM.DD.HH.MM.SS.NNNNNN.<hash>.xml, so
+    # the scripts which read it need no change: archive-messages.sh files by
+    # the first ten characters, now the day the commit was processed, and the
+    # helper scripts find a commit by *.<hash>.xml.  The commit's own date is
+    # in the XML (DATE and TIME).
+    #
+    batch_time = datetime.datetime.now(tz=datetime.UTC)
+
     for order_number, commit in enumerate(commits):
         commit: pygit2.Commit
         subject = commit_subject(commit.message)
@@ -311,9 +329,7 @@ def main():
             log.warning(f"Commit {str(commit.id)}: dropped {losses} character(s) which XML cannot hold; "
                         f"EncodingLosses is true")
 
-        file_name = (f"{commit_datetime.year}.{commit_datetime.month:02d}.{commit_datetime.day:02d}."
-                     f"{commit_datetime.hour:02d}.{commit_datetime.minute:02d}.{commit_datetime.second:02d}."
-                     f"{order_number:06d}.{str(commit.id)}.xml")
+        file_name = f"{batch_time:%Y.%m.%d.%H.%M.%S}.{order_number:06d}.{str(commit.id)}.xml"
         destination = Path(config['output'], file_name)
 
         #
